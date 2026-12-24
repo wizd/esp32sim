@@ -254,6 +254,9 @@ pub enum DeviceSpec {
     Ili9486 { sclk: u8, mosi: u8, cs: u8, dc: u8 },
     /// A 320×480 ILI9488 panel on SPI.
     Ili9488 { sclk: u8, mosi: u8, cs: u8, dc: u8 },
+    /// A round GC9D01 (160×160) or GC9A01 (240×240) panel on SPI, `size` pixels a side. Two may share SCLK, MOSI and
+    /// D/C, each on its own CS: a pair of eyes.
+    Gc9 { size: u8, sclk: u8, mosi: u8, cs: u8, dc: u8 },
     /// A 128×64 monochrome NT7534 LCD on SPI; RS high selects command or data.
     Nt7534 { sclk: u8, mosi: u8, cs: u8, rs: u8 },
     Co5300 { host: u8, width: usize, height: usize, x_offset: u16 },
@@ -307,7 +310,7 @@ impl DeviceSpec {
                 }
                 Ok(DeviceSpec::Ws2812 { pin: byte(n[0], "pin")?, leds: n[1] as usize })
             }
-            "st7735" | "dcs-panel" | "lcd" | "ili9341" | "ili9486" | "ili9488" | "nt7534" | "st7565" => {
+            "st7735" | "dcs-panel" | "lcd" | "ili9341" | "ili9486" | "ili9488" | "gc9d01" | "gc9a01" | "nt7534" | "st7565" => {
                 let n = numbers(4)?;
                 let (sclk, mosi, cs, fourth) =
                     (byte(n[0], "sclk")?, byte(n[1], "mosi")?, byte(n[2], "cs")?, byte(n[3], "dc/rs")?);
@@ -315,6 +318,8 @@ impl DeviceSpec {
                     "ili9341" => DeviceSpec::Ili9341 { sclk, mosi, cs, dc: fourth },
                     "ili9486" => DeviceSpec::Ili9486 { sclk, mosi, cs, dc: fourth },
                     "ili9488" => DeviceSpec::Ili9488 { sclk, mosi, cs, dc: fourth },
+                    "gc9d01" => DeviceSpec::Gc9 { size: 160, sclk, mosi, cs, dc: fourth },
+                    "gc9a01" => DeviceSpec::Gc9 { size: 240, sclk, mosi, cs, dc: fourth },
                     "nt7534" | "st7565" => DeviceSpec::Nt7534 { sclk, mosi, cs, rs: fourth },
                     _ => DeviceSpec::St7735 { sclk, mosi, cs, dc: fourth },
                 })
@@ -327,7 +332,7 @@ impl DeviceSpec {
                 let x_offset = u16::try_from(n[3]).map_err(|_| format!("--device: x offset {} too large", n[3]))?;
                 Ok(DeviceSpec::Co5300 { host: byte(n[0], "host")?, width: n[1] as usize, height: n[2] as usize, x_offset })
             }
-            _ => Err(format!("--device: unknown model {kind:?} (tmp102, max30205, adxl345, ina226, amg8833, ms5611, ms5837, max30100, bmp180, bmp280, bmp388, bmp390, bma400, bmi160, bmi270, bmm150, qmc5883l, qmc5883p, lis2mdl, lsm303dlhc-accel, lsm303dlhc-mag, ft5x06, aht10, aht20, aht21, lsm6ds3, mpu6500, mpu6886, mpu9250, lis3dh, lis2dw12, sh1106, tcs34725, htu21d, sht21, si7021, max30102, vl6180x, cardkb2, pn532, serlcd, pcf8523, pcf8574, pcf8574a, mcp23008, mcp23017, drv2605l, rda5807m, ws2812, st7735, ili9341, ili9486, ili9488, nt7534, co5300)")),
+            _ => Err(format!("--device: unknown model {kind:?} (tmp102, max30205, adxl345, ina226, amg8833, ms5611, ms5837, max30100, bmp180, bmp280, bmp388, bmp390, bma400, bmi160, bmi270, bmm150, qmc5883l, qmc5883p, lis2mdl, lsm303dlhc-accel, lsm303dlhc-mag, ft5x06, aht10, aht20, aht21, lsm6ds3, mpu6500, mpu6886, mpu9250, lis3dh, lis2dw12, sh1106, tcs34725, htu21d, sht21, si7021, max30102, vl6180x, cardkb2, pn532, serlcd, pcf8523, pcf8574, pcf8574a, mcp23008, mcp23017, drv2605l, rda5807m, ws2812, st7735, ili9341, ili9486, ili9488, gc9d01, gc9a01, nt7534, co5300)")),
         }
     }
 }
@@ -338,9 +343,20 @@ impl DeviceSpec {
 pub fn validate_specs(specs: &[DeviceSpec]) -> Result<(), String> {
     let mut addrs: Vec<(u8, u8)> = Vec::new();
     let mut panels: Vec<&'static str> = Vec::new();
+    let mut round_cs: Vec<u8> = Vec::new();
     for spec in specs {
         let panel = match spec {
-            DeviceSpec::St7735 { .. } | DeviceSpec::Ili9341 { .. } | DeviceSpec::Ili9486 { .. } | DeviceSpec::Ili9488 { .. } => Some("a DCS panel (st7735/ili9341/ili9486/ili9488)"),
+            // the one kind the board has two slots for; CS is what tells the two apart
+            DeviceSpec::Gc9 { cs, .. } => {
+                if round_cs.contains(cs) { return Err(format!("--device: two gc9d01/gc9a01 panels on CS pin {cs}")); }
+                round_cs.push(*cs);
+                match round_cs.len() {
+                    1 => Some("a DCS panel (st7735/ili9341/ili9486/ili9488/gc9d01/gc9a01)"),
+                    2 => None,
+                    _ => return Err("--device: this board already carries two gc9d01/gc9a01 panels".into()),
+                }
+            }
+            DeviceSpec::St7735 { .. } | DeviceSpec::Ili9341 { .. } | DeviceSpec::Ili9486 { .. } | DeviceSpec::Ili9488 { .. } => Some("a DCS panel (st7735/ili9341/ili9486/ili9488/gc9d01/gc9a01)"),
             DeviceSpec::Nt7534 { .. } => Some("an nt7534 panel"),
             DeviceSpec::Co5300 { .. } => Some("a co5300 panel"),
             DeviceSpec::Ws2812 { .. } => None,
@@ -383,6 +399,8 @@ pub struct ConfigurableBoard {
     tft_label: &'static str,
     bitbang: Option<crate::devices::SpiBitBang>,
     dc_pin: Option<u8>,
+    /// The second of a pair of round panels, on its own CS.
+    second: Option<SecondTft>,
     /// A QSPI panel driven by a GP-SPI host.
     panel: Option<crate::devices::co5300::Co5300>,
     panel_host: Option<u8>,
@@ -412,9 +430,11 @@ pub struct ConfigurableBoard {
 /// Monochrome panel RAM shared between a device (which writes it) and the board (which shows it).
 pub type MonoRam = std::sync::Arc<std::sync::Mutex<crate::devices::MonoPanel>>;
 
+struct SecondTft { tft: crate::devices::DcsPanel, label: &'static str, spi: crate::devices::SpiBitBang, dc: u8 }
+
 /// A display a bare board can show, in the order the page lays the panels out.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum PanelSlot { Co5300, Tft, Nt7534, Sh1106 }
+enum PanelSlot { Co5300, Tft, SecondTft, Nt7534, Sh1106 }
 
 fn mono_ram(panel: crate::devices::MonoPanel) -> MonoRam {
     std::sync::Arc::new(std::sync::Mutex::new(panel))
@@ -452,6 +472,7 @@ impl ConfigurableBoard {
     pub fn record_buslog(&mut self) {
         self.buslog = true;
         if let Some(spi) = self.bitbang.as_mut() { spi.record(true); }
+        if let Some(second) = self.second.as_mut() { second.spi.record(true); }
         if let Some(spi) = self.nt7534_spi.as_mut() { spi.record(true); }
     }
 
@@ -460,7 +481,7 @@ impl ConfigurableBoard {
     pub fn new(specs: Vec<DeviceSpec>, clock_hz: u64) -> Self {
         let mut board = ConfigurableBoard {
             specs, motion: std::sync::Arc::new(crate::devices::imu_motion::ImuMotion::default()), pn532_tags: Default::default(),
-            tft: None, tft_label: "ST7735 (SPI)", bitbang: None, dc_pin: None, panel: None, panel_host: None,
+            tft: None, tft_label: "ST7735 (SPI)", bitbang: None, dc_pin: None, second: None, panel: None, panel_host: None,
             sh1106: None, serlcd: Vec::new(), nt7534: None, nt7534_driver: None, nt7534_spi: None, nt7534_rs: None,
             strips: Vec::new(), ft5x06: None, gpio_events: 0, spi_tx_log: Vec::new(), clock_hz, buslog: false,
         };
@@ -490,6 +511,14 @@ impl ConfigurableBoard {
                     board.tft_label = "ILI9488 320×480 (SPI)";
                     board.bitbang = Some(crate::devices::SpiBitBang::new(sclk, mosi, cs));
                     board.dc_pin = Some(dc);
+                }
+                DeviceSpec::Gc9 { size, sclk, mosi, cs, dc } => {
+                    // RAM the size of the glass; esp_lcd_gc9d01 and esp_lcd_gc9a01 place pixels with the plain DCS commands.
+                    let tft = crate::devices::DcsPanel::new(size.into(), size.into());
+                    let label = if size == 160 { "GC9D01 160×160 (SPI)" } else { "GC9A01 240×240 (SPI)" };
+                    let spi = crate::devices::SpiBitBang::new(sclk, mosi, cs);
+                    if board.tft.is_some() { board.second = Some(SecondTft { tft, label, spi, dc }); }
+                    else { board.tft = Some(tft); board.tft_label = label; board.bitbang = Some(spi); board.dc_pin = Some(dc); }
                 }
                 DeviceSpec::Co5300 { host, width, height, x_offset } => {
                     board.panel = Some(crate::devices::co5300::Co5300::new(width, height, x_offset));
@@ -532,6 +561,7 @@ impl ConfigurableBoard {
         let mut slots = Vec::new();
         if self.panel.is_some() { slots.push(PanelSlot::Co5300); }
         if self.tft.is_some() { slots.push(PanelSlot::Tft); }
+        if self.second.is_some() { slots.push(PanelSlot::SecondTft); }
         if self.nt7534.is_some() { slots.push(PanelSlot::Nt7534); }
         if self.sh1106.is_some() { slots.push(PanelSlot::Sh1106); }
         slots
@@ -541,6 +571,7 @@ impl ConfigurableBoard {
         match slot {
             PanelSlot::Co5300 => "CO5300 (QSPI)",
             PanelSlot::Tft => self.tft_label,
+            PanelSlot::SecondTft => self.second.as_ref().map_or("custom", |s| s.label),
             PanelSlot::Nt7534 => "NT7534 3.5\" (SPI)",
             PanelSlot::Sh1106 => "SH1106 1.3\" (I2C)",
         }
@@ -553,7 +584,7 @@ impl ConfigurableBoard {
             PanelSlot::Co5300 => self.panel.as_ref().map(|p| {
                 (p.width() as u32, p.height() as u32, if full { p.visible() } else { Vec::new() }, p.frames + p.state_changes())
             }),
-            PanelSlot::Tft => self.tft.as_ref().map(|t| {
+            PanelSlot::Tft | PanelSlot::SecondTft => if slot == PanelSlot::Tft { self.tft.as_ref() } else { self.second.as_ref().map(|s| &s.tft) }.map(|t| {
                 (t.cols as u32, t.rows as u32, if full { t.gram.clone() } else { Vec::new() }, t.pixels_written + t.state_changes)
             }),
             PanelSlot::Nt7534 | PanelSlot::Sh1106 => {
@@ -613,6 +644,9 @@ impl BoardModel for ConfigurableBoard {
             if let (Some(dc), Some(tft), Some(spi)) = (self.dc_pin, self.tft.as_mut(), self.bitbang.as_mut()) {
                 if pin == dc { tft.dc = level; } else if let Some(b) = spi.pin(pin, level) { tft.byte(b); }
             }
+            if let Some(SecondTft { tft, spi, dc, .. }) = self.second.as_mut() {
+                if pin == *dc { tft.dc = level; } else if let Some(b) = spi.pin(pin, level) { tft.byte(b); }
+            }
             // The monochrome panel (NT7534) does the same with RS.
             if let (Some(rs), Some(drv), Some(spi)) = (self.nt7534_rs, self.nt7534_driver.as_mut(), self.nt7534_spi.as_mut()) {
                 if pin == rs { drv.set_rs(level); } else if let Some(b) = spi.pin(pin, level) { drv.byte(b); }
@@ -651,6 +685,9 @@ impl BoardModel for ConfigurableBoard {
     fn spi_transfer_pins(&mut self, host: u8, pins: SpiPins, tx: &[u8], rx_len: usize) -> Vec<u8> {
         let rx = self.spi_transfer(host, tx, rx_len);
         if let (Some(tft), Some(spi)) = (self.tft.as_mut(), self.bitbang.as_ref()) {
+            if spi.wired_to(pins) { for &b in tx { tft.byte(b); } }
+        }
+        if let Some(SecondTft { tft, spi, .. }) = self.second.as_mut() {
             if spi.wired_to(pins) { for &b in tx { tft.byte(b); } }
         }
         if let (Some(drv), Some(spi)) = (self.nt7534_driver.as_mut(), self.nt7534_spi.as_ref()) {
@@ -812,7 +849,7 @@ impl BoardModel for ConfigurableBoard {
             if self.spi_tx_log.len() > 24 { out.push_str(&format!("[buslog]   … {} more\n", self.spi_tx_log.len() - 24)); }
         }
         if self.buslog {
-            for (label, spi) in [("dcs", self.bitbang.as_ref()), ("nt7534", self.nt7534_spi.as_ref())] {
+            for (label, spi) in [("dcs", self.bitbang.as_ref()), ("dcs2", self.second.as_ref().map(|s| &s.spi)), ("nt7534", self.nt7534_spi.as_ref())] {
                 let Some(spi) = spi else { continue };
                 let frames = spi.frames();
                 if frames.is_empty() { continue; }
@@ -830,6 +867,9 @@ impl BoardModel for ConfigurableBoard {
         }
         if let Some(tft) = &self.tft {
             out.push_str(&format!("[emu] tft: {} RAMWR, {} pixels, madctl={:#x}\n", tft.frames, tft.pixels_written, tft.madctl));
+        }
+        if let Some(SecondTft { tft, .. }) = &self.second {
+            out.push_str(&format!("[emu] tft2: {} RAMWR, {} pixels, madctl={:#x}\n", tft.frames, tft.pixels_written, tft.madctl));
         }
         if let Some(panel) = &self.panel {
             out.push_str(&format!("[emu] panel: {} frames, {}x{}, display {}, {}, brightness {}\n", panel.frames, panel.width(), panel.height(),
@@ -1282,6 +1322,33 @@ mod configurable_tests {
             DeviceSpec::parse("2:1:41:40:nt7534").unwrap(),
         ];
         assert!(validate_specs(&dup_lcd).is_err(), "the board has one NT7534 slot");
+    }
+
+    /// Two eyes on one bus: SCLK, MOSI and D/C are shared, and CS picks the panel.
+    #[test]
+    fn a_pair_of_round_panels_shares_the_bus_and_splits_on_cs() {
+        let specs: Vec<_> = ["1:2:47:14:gc9d01", "1:2:13:14:gc9d01"].map(|s| DeviceSpec::parse(s).unwrap()).into();
+        validate_specs(&specs).unwrap();
+        let mut board = ConfigurableBoard::new(specs, 1_000_000_000);
+        let mut draw = |cs: u64, pixel: [u8; 2]| {
+            let pins = SpiPins { sclk: 1 << 1, mosi: 1 << 2, miso: None, cs };
+            board.gpio_changes(&[(14, false)]); board.spi_transfer_pins(2, pins, &[0x2c], 0);
+            board.gpio_changes(&[(14, true)]); board.spi_transfer_pins(2, pins, &pixel, 0);
+        };
+        draw(1 << 47, [0xf8, 0x00]);
+        draw(1 << 13, [0x00, 0x1f]);
+        draw(0, [0x07, 0xe0]);
+        let (w, h, left, _) = board.display().unwrap();
+        assert_eq!((w, h, left[0], board.extra_displays()), (160, 160, 0xf800, 1));
+        let (w, h, right, version) = board.extra_display(0, u64::MAX).unwrap();
+        assert_eq!((w, h, right[0], version), (160, 160, 0x001f, 1));
+        assert!(board.report().contains("[emu] tft2: 1 RAMWR, 1 pixels"), "{}", board.report());
+
+        let refused = |specs: &[&str]| validate_specs(&specs.iter().map(|s| DeviceSpec::parse(s).unwrap()).collect::<Vec<_>>()).is_err();
+        assert!(refused(&["1:2:47:14:gc9d01", "1:2:47:14:gc9d01"]), "one CS cannot select two panels");
+        assert!(refused(&["1:2:47:14:gc9d01", "1:2:13:14:gc9d01", "1:2:12:14:gc9d01"]), "there are two slots");
+        assert!(refused(&["1:2:47:14:gc9d01", "2:1:41:40:st7735"]) && refused(&["2:1:41:40:st7735", "1:2:47:14:gc9a01"]));
+        assert!(refused(&["1:2:47:14:gc9d01", "1:2:13:14:gc9d01", "2:1:41:40:st7735"]));
     }
 
     /// Clock 40 bytes into the bit-banged panel, one CS pulse.
