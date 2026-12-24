@@ -153,7 +153,7 @@ pub struct Cpu {
     pub blocks: crate::block::BlockCache,
     /// pcs that must start a block (the machine's stubs and probes), as a bloom over `block::pc_bit`
     pub boundary_bloom: u64,
-    /// the same pcs, sorted: native blocks are cut only there (EX280); empty: at every bloom hit
+    /// the same pcs, sorted: native blocks are cut only there (EX284); empty: at every bloom hit
     pub boundary_pcs: Vec<u32>,
     /// trap raised inside native code, handed back to `block::run_block`
     pub jit_trap: Option<crate::exec::Trap>,

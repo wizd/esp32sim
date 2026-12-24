@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build target/release/esp32sim with profile-guided optimisation (EX280 in docs/experiments.md).
+"""Build target/release/esp32sim with profile-guided optimisation (EX284 in docs/experiments.md).
 
     python tools/pgo-build.py TRAIN [ARG...]
 

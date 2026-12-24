@@ -1,4 +1,4 @@
-# EX280: a two-chip S3 voice toy at real time on Windows
+# EX284: a two-chip S3 voice toy at real time on Windows
 
 Base `692b0e7c` plus the uncommitted change this receipt arrives with. Host: Intel i9-12900, Windows 11, Rust 1.100.1,
 `--release` (fat LTO, one codegen unit). The desktop was in use; no other load was recorded.

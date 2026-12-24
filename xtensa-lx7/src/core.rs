@@ -198,7 +198,7 @@ mod tests {
         cpu.set_irq(edges);
         assert_eq!(cpu.interrupt, edges);
     }
-    /// EX280: a block stops at an intercepted pc, not at another one that shares its bloom bit.
+    /// EX284: a block stops at an intercepted pc, not at another one that shares its bloom bit.
     #[test]
     #[cfg(not(target_arch = "wasm32"))]
     fn blocks_are_cut_at_intercepted_pcs_only() {
