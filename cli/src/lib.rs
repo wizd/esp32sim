@@ -42,6 +42,7 @@ fn help(chip: &str, code: i32) -> ! {
     eprintln!("                        SPI     SCLK:MOSI:CS:DC:ssd1351|ssd1351-128x96  a colour OLED");
     eprintln!("                        SPI     SCLK:MOSI:CS:RS:nt7534|st7565  a 128x64 monochrome panel");
     eprintln!("                        SPI     SCLK:MOSI:CS:st7920  a 128x64 ST7920 in serial mode (CS active high)");
+    eprintln!("                        SPI     SCLK:MOSI:CS:DC:RST:BUSY:ssd1677  an 800x480 black/white e-paper");
     eprintln!("                        QSPI    HOST:WIDTH:HEIGHT:XOFF:co5300  a panel on a GP-SPI host");
     eprintln!("                        8080    WR:RS:CS:D0:D1:D2:D3:D4:D5:D6:D7:ili9341|ili9486|ili9488  a GPIO-driven 8-bit parallel panel");
     eprintln!("                        GPIO    SCLK:CS:SO:max6675  a thermocouple converter read by toggling SCLK and CS");
@@ -1545,7 +1546,7 @@ fn report<S: Soc>(m: &mut Machine<S>, o: &Opts, stop: Option<Stop>, dt: f64) {
         }
     } }
     { let st: Vec<(u64, u64, u64, usize)> = m.cores.iter().filter_map(|c| c.code_cache_stats()).collect();
-      if m.vq_stats[0] > 0 { eprintln!("[emu] virtual quanta: runs, quanta, stopped at a device register, at waiti = {:?}", m.vq_stats); }
+      if m.vq_stats[0] > 0 && std::env::var_os("ESP32SIM_VQ").is_some() { eprintln!("[emu] virtual quanta: runs, quanta, stopped at a device register, at waiti = {:?}", m.vq_stats); }
       if st.iter().any(|s| s.0 > 0) { let b0 = st[0]; let b1 = st.get(1).copied().unwrap_or((0, 0, 0, 0)); eprintln!("[emu] blocks: {} built ({} cache flushes) core0, {} ({}) core1; jit: {} compiled, {} KB code", b0.0, b0.1, b1.0, b1.1, b0.2 + b1.2, (b0.3 + b1.3) / 1024); } }
     if m.stub_hits > 0 { eprintln!("[emu] stubs hit {} times", m.stub_hits); }
     if let Some(p) = &o.tft_png { match m.write_tft_png(p, 3) { Ok(files) => eprintln!("[emu] wrote {}", files.join(", ")), Err(e) => eprintln!("[emu] png: {}", e) } }

@@ -393,6 +393,7 @@ Things that cost real time to find out, recorded so they do not have to be found
   later; anything deferred to a scheduling-quantum boundary loses that race and returns stale
   data. Found on the C3, where a SPI flash ID read came back as zeros on one boot path and not
   the other — the kind of bug that looks like firmware flakiness until you diff against silicon.
+  For a timed device, BUSY rises with the command and the result arrives when BUSY falls, because the guest can see that wait.
 - **What is board wiring must survive a chip reset**: flash JEDEC capacity, strapping pins, the
   MAC. Re-creating the peripheral set on reboot silently reverted all three to defaults, and the
   emulator started reporting a different flash size from the second boot onward.
@@ -456,7 +457,9 @@ opted into so ordinary trap analysis need not pay their fragmentation cost.
   `Yield`) and the browser's external quantum. Inside a virtual-quantum run and a
   round batch it only breaks them where a deferred access or a sleep already does, so the rest of
   the round finishes the ordinary way; a virtual quantum broken by a request does not count
-  against virtual quanta (`vq_penalty`). The taken branch is out of line (`#[cold]`), so the
+  against virtual quanta (`vq_penalty`). Natively the core goes from block to block within such a
+  run (EX287), so a request from another host thread can wait for the run's end, at most `vq_max`
+  quanta. The taken branch is out of line (`#[cold]`), so the
   loops keep only a load and a branch not taken.
 - **A stop never cuts a round.** A `max_cycles` cut ends the round early and so changes the
   interleaving of two busy cores; a request waits for the round's end, so a run that is stopped
